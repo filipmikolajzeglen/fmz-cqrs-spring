@@ -2,40 +2,65 @@ package com.filipmikolajzeglen.cqrs.spring;
 
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseCommandHandler;
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseQueryHandler;
+import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseSuperCommandHandler;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.AutoConfigureAfter;
+import org.springframework.boot.autoconfigure.condition.AnyNestedCondition;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.orm.jpa.SharedEntityManagerCreator;
 
-/**
- * Spring configuration for registering CQRS persistence handlers as beans.
- * <p>
- * Registers {@link DatabaseCommandHandler} and {@link DatabaseQueryHandler} using the application's {@link EntityManager}.
- * These beans allow the CQRS dispatcher to handle persistence commands and queries.
- */
-@Configuration
+/** Use a supplied EntityManager or a transaction-bound proxy for the application's persistence unit. */
+@Configuration(proxyBeanMethods = false)
+@AutoConfigureAfter(name = "org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration")
+@ConditionalOnClass({EntityManager.class, DatabaseCommandHandler.class})
+@Conditional(SpringPersistenceModuleConfiguration.HasPersistence.class)
 public class SpringPersistenceModuleConfiguration
 {
-   /**
-    * Registers a {@link DatabaseQueryHandler} bean for handling database queries.
-    *
-    * @param entityManager the JPA entity manager
-    * @return a new {@link DatabaseQueryHandler} instance
-    */
+   private final EntityManager entityManager;
+
+   public SpringPersistenceModuleConfiguration(ObjectProvider<EntityManager> managers,
+         ObjectProvider<EntityManagerFactory> factories)
+   {
+      entityManager = managers.getIfAvailable(() ->
+            SharedEntityManagerCreator.createSharedEntityManager(factories.getObject()));
+   }
+
    @Bean
-   public DatabaseQueryHandler<?> databaseQueryHandler(EntityManager entityManager)
+   public DatabaseQueryHandler<?> databaseQueryHandler()
    {
       return new DatabaseQueryHandler<>(entityManager);
    }
 
-   /**
-    * Registers a {@link DatabaseCommandHandler} bean for handling database commands.
-    *
-    * @param entityManager the JPA entity manager
-    * @return a new {@link DatabaseCommandHandler} instance
-    */
    @Bean
-   public DatabaseCommandHandler<?> databaseCommandHandler(EntityManager entityManager)
+   public DatabaseCommandHandler<?> databaseCommandHandler()
    {
       return new DatabaseCommandHandler<>(entityManager);
+   }
+
+   @Bean
+   public DatabaseSuperCommandHandler databaseSuperCommandHandler()
+   {
+      return new DatabaseSuperCommandHandler(entityManager);
+   }
+
+   static class HasPersistence extends AnyNestedCondition
+   {
+      HasPersistence()
+      {
+         super(ConfigurationPhase.REGISTER_BEAN);
+      }
+
+      @ConditionalOnBean(EntityManager.class)
+      static class WithManager {}
+
+      @ConditionalOnClass(SharedEntityManagerCreator.class)
+      @ConditionalOnBean(EntityManagerFactory.class)
+      static class WithFactory {}
    }
 }

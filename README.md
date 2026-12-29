@@ -16,9 +16,11 @@ Add the dependency to your `pom.xml`:
 <dependency>
   <groupId>com.filipmikolajzeglen.cqrs</groupId>
   <artifactId>fmz-cqrs-spring</artifactId>
-  <version>1.0.9</version>
+  <version>1.0.10-SNAPSHOT</version>
 </dependency>
 ```
+
+This development version uses local snapshots. Install the matching FMZ modules locally before building a consumer.
 
 ## Important for GitHub Packages
 
@@ -64,6 +66,18 @@ public class MyApplication {
 ```
 
 2. Create your own CommandHandlers and QueryHandlers by implementing the appropriate interfaces from `fmz-cqrs-core`.
+
+## Runtime configuration
+
+Use `fmz-cqrs-core:2.0.5-SNAPSHOT` and matching persistence artifacts. The dispatcher can run without a database.
+When a `PlatformTransactionManager` bean is present the container supplies transactional interceptors.
+Commands open or join a write transaction. Standalone queries request a read-only transaction.
+A nested query joins the calling command. Add application interceptors as `CommandInterceptor` or
+`QueryInterceptor` beans and specify their order in the container.
+
+Add `fmz-cqrs-persistence:2.0.5-SNAPSHOT` and the JPA starter for persistence support. With `@EnableCqrs`,
+an `EntityManager` or a Spring-managed `EntityManagerFactory` enables the three database handlers. The latter
+uses a shared transaction-bound proxy. Spring AOP proxies are invoked through their managed instances.
 
 ## Documentation
 
