@@ -1,6 +1,7 @@
 package com.filipmikolajzeglen.cqrs.spring;
 
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseCommandHandler;
+import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseProjectionQueryHandler;
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseQueryHandler;
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseSuperCommandHandler;
 import jakarta.persistence.EntityManager;
@@ -41,6 +42,12 @@ public class SpringPersistenceModuleConfiguration
    public DatabaseCommandHandler<?> databaseCommandHandler()
    {
       return new DatabaseCommandHandler<>(entityManager);
+   }
+
+   @Bean
+   public DatabaseProjectionQueryHandler<?, ?> databaseProjectionQueryHandler()
+   {
+      return new DatabaseProjectionQueryHandler<>(entityManager);
    }
 
    @Bean

@@ -76,8 +76,17 @@ A nested query joins the calling command. Add application interceptors as `Comma
 `QueryInterceptor` beans and specify their order in the container.
 
 Add `fmz-cqrs-persistence:2.0.5-SNAPSHOT` and the JPA starter for persistence support. With `@EnableCqrs`,
-an `EntityManager` or a Spring-managed `EntityManagerFactory` enables the three database handlers. The latter
-uses a shared transaction-bound proxy. Spring AOP proxies are invoked through their managed instances.
+an `EntityManager` or a Spring-managed `EntityManagerFactory` enables the four database handlers,
+including `DatabaseQueryHandler` for both full entities and `select(...).build()` reads.
+The optional `.into(...)` and `.asTuple()` forms use `DatabaseProjectionQueryHandler`. The factory supplies a shared
+transaction-bound proxy. Spring AOP proxies are invoked through their managed instances.
+
+## DTO assemblers
+
+With [fmz-assemblers](https://github.com/filipmikolajzeglen/fmz-assemblers) on the application classpath,
+use `@Component` for the input `QueryAssembler` or `CommandAssembler` and its result assembler.
+The dispatcher discovers the input assembler through the existing handler interface. Register a single
+handler for the public DTO. An internal `AutonomousQuery` or `AutonomousCommand` needs no additional bean.
 
 ## Documentation
 

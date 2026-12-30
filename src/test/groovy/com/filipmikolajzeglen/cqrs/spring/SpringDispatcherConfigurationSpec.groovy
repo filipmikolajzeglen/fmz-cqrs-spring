@@ -2,6 +2,7 @@ package com.filipmikolajzeglen.cqrs.spring
 
 import com.filipmikolajzeglen.cqrs.core.Dispatcher
 import com.filipmikolajzeglen.cqrs.core.ResultStrategy
+import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseProjectionQueryHandler
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseCommandHandler
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseSuperCommandHandler
 import jakarta.persistence.EntityManager
@@ -51,6 +52,7 @@ class SpringDispatcherConfigurationSpec extends Specification {
       ctx.refresh()
 
       expect:
+      ctx.getBean(DatabaseProjectionQueryHandler)
       ctx.getBean(DatabaseSuperCommandHandler)
       ctx.getBean(DatabaseCommandHandler)
       ctx.getBean(Dispatcher)
