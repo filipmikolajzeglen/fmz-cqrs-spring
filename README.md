@@ -88,6 +88,12 @@ use `@Component` for the input `QueryAssembler` or `CommandAssembler` and its re
 The dispatcher discovers the input assembler through the executor or performer interface. Register a single
 binding for the public DTO. An internal `AutonomousQuery` or `AutonomousCommand` needs no additional bean.
 
+## Input and Choice in Spring
+
+Install `com.filipmikolajzeglen:fmz-values:1.0.0-SNAPSHOT` before building locally. With Jackson 2 available, `@EnableCqrs` contributes a single `FmzValuesModule` bean unless the application already supplies one. Spring Boot registers it with its auto-configured `ObjectMapper`. For a manually constructed mapper, call `mapper.registerModule(module)`. The dispatcher also runs without Jackson.
+
+Initialize omitted DTO properties to `Input.omitted()` or `Choice.useDefault()`. JSON `{}` represents an empty wrapper, `{"value":null}` represents explicit null, and `{"value":false}` represents false. Use a required wrapper to reject a bare null property. See [Spring integration tests](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringValuesSpec.groovy).
+
 ## Documentation
 
 - **@EnableCqrs** – annotation enabling CQRS integration in a Spring application.
