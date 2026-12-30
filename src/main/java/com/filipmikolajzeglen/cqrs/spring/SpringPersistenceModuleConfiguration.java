@@ -1,9 +1,9 @@
 package com.filipmikolajzeglen.cqrs.spring;
 
-import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseCommandHandler;
-import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseProjectionQueryHandler;
-import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseQueryHandler;
-import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseSuperCommandHandler;
+import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseCommandExecutor;
+import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseProjectionQueryPerformer;
+import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseQueryPerformer;
+import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseSuperCommandExecutor;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -19,7 +19,7 @@ import org.springframework.orm.jpa.SharedEntityManagerCreator;
 /** Use a supplied EntityManager or a transaction-bound proxy for the application's persistence unit. */
 @Configuration(proxyBeanMethods = false)
 @AutoConfigureAfter(name = "org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration")
-@ConditionalOnClass({EntityManager.class, DatabaseCommandHandler.class})
+@ConditionalOnClass({EntityManager.class, DatabaseCommandExecutor.class})
 @Conditional(SpringPersistenceModuleConfiguration.HasPersistence.class)
 public class SpringPersistenceModuleConfiguration
 {
@@ -33,27 +33,27 @@ public class SpringPersistenceModuleConfiguration
    }
 
    @Bean
-   public DatabaseQueryHandler<?> databaseQueryHandler()
+   public DatabaseQueryPerformer<?> databaseQueryPerformer()
    {
-      return new DatabaseQueryHandler<>(entityManager);
+      return new DatabaseQueryPerformer<>(entityManager);
    }
 
    @Bean
-   public DatabaseCommandHandler<?> databaseCommandHandler()
+   public DatabaseCommandExecutor<?> databaseCommandExecutor()
    {
-      return new DatabaseCommandHandler<>(entityManager);
+      return new DatabaseCommandExecutor<>(entityManager);
    }
 
    @Bean
-   public DatabaseProjectionQueryHandler<?, ?> databaseProjectionQueryHandler()
+   public DatabaseProjectionQueryPerformer<?, ?> databaseProjectionQueryPerformer()
    {
-      return new DatabaseProjectionQueryHandler<>(entityManager);
+      return new DatabaseProjectionQueryPerformer<>(entityManager);
    }
 
    @Bean
-   public DatabaseSuperCommandHandler databaseSuperCommandHandler()
+   public DatabaseSuperCommandExecutor databaseSuperCommandExecutor()
    {
-      return new DatabaseSuperCommandHandler(entityManager);
+      return new DatabaseSuperCommandExecutor(entityManager);
    }
 
    static class HasPersistence extends AnyNestedCondition

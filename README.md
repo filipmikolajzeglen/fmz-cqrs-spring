@@ -4,7 +4,7 @@ The `fmz-cqrs-spring` library provides seamless integration of the CQRS (Command
 
 ## Features
 
-- Automatic registration of a Dispatcher supporting CommandHandler and QueryHandler
+- Automatic registration of a Dispatcher supporting CommandExecutor and QueryPerformer
 - Support for logging and transactional interceptors (Spring Transactional)
 - Simple integration with Spring Boot applications
 
@@ -65,7 +65,7 @@ public class MyApplication {
 }
 ```
 
-2. Create your own CommandHandlers and QueryHandlers by implementing the appropriate interfaces from `fmz-cqrs-core`.
+2. Implement `CommandExecutor.execute` for commands and `QueryPerformer.perform` for queries using the interfaces from `fmz-cqrs-core`.
 
 ## Runtime configuration
 
@@ -76,17 +76,17 @@ A nested query joins the calling command. Add application interceptors as `Comma
 `QueryInterceptor` beans and specify their order in the container.
 
 Add `fmz-cqrs-persistence:2.0.5-SNAPSHOT` and the JPA starter for persistence support. With `@EnableCqrs`,
-an `EntityManager` or a Spring-managed `EntityManagerFactory` enables the four database handlers,
-including `DatabaseQueryHandler` for both full entities and `select(...).build()` reads.
-The optional `.into(...)` and `.asTuple()` forms use `DatabaseProjectionQueryHandler`. The factory supplies a shared
+an `EntityManager` or a Spring-managed `EntityManagerFactory` enables the four database executors and performers,
+including `DatabaseQueryPerformer` for both full entities and `select(...).build()` reads.
+The optional `.into(...)` and `.asTuple()` forms use `DatabaseProjectionQueryPerformer`. The factory supplies a shared
 transaction-bound proxy. Spring AOP proxies are invoked through their managed instances.
 
 ## DTO assemblers
 
 With [fmz-assemblers](https://github.com/filipmikolajzeglen/fmz-assemblers) on the application classpath,
 use `@Component` for the input `QueryAssembler` or `CommandAssembler` and its result assembler.
-The dispatcher discovers the input assembler through the existing handler interface. Register a single
-handler for the public DTO. An internal `AutonomousQuery` or `AutonomousCommand` needs no additional bean.
+The dispatcher discovers the input assembler through the executor or performer interface. Register a single
+binding for the public DTO. An internal `AutonomousQuery` or `AutonomousCommand` needs no additional bean.
 
 ## Documentation
 
