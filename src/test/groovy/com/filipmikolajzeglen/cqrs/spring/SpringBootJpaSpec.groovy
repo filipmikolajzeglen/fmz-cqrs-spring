@@ -89,6 +89,7 @@ class SpringBootJpaSpec extends Specification {
             throw new AssertionError('Expected an optimistic locking failure')
          } catch (OptimisticLockingFailureException expected) {
             assert command.reachedEnd
+            assert !command.notified
          }
          assert dispatcher.perform(command.query, ResultStrategy.single()).label == 'Winner'
       }
@@ -98,6 +99,7 @@ class SpringBootJpaSpec extends Specification {
       DataSource source
       def query = DatabaseQuery.builder(ServiceRow).property('serviceId').equalTo(2L).build()
       boolean reachedEnd
+      boolean notified
 
       protected Void execute(AutonomousCommandContext context) {
          def row = context.perform(query, ResultStrategy.single())
@@ -108,6 +110,7 @@ class SpringBootJpaSpec extends Specification {
                assert statement.executeUpdate("update service_row set label = 'Winner', version = version + 1 where service_id = 2") == 1
             }
          }
+         context.afterCommit { notified = true }
          reachedEnd = true
          return null
       }

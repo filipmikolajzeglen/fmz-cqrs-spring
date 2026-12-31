@@ -5,8 +5,10 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.datasource.DataSourceTransactionManager
 import org.springframework.jdbc.datasource.DriverManagerDataSource
+import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.interceptor.TransactionAspectSupport
 import org.springframework.transaction.support.TransactionSynchronizationManager
+import org.springframework.transaction.support.TransactionTemplate
 import spock.lang.Specification
 
 class SpringTransactionsSpec extends Specification {
@@ -114,6 +116,7 @@ class SpringTransactionsSpec extends Specification {
       error.message.contains('CatchFailureCommand')
       outer.caught?.message == 'abort'
       outer.rollbackOnly
+      !outer.notified
       outer.reachedEnd
       !TransactionSynchronizationManager.isActualTransactionActive()
       jdbc.queryForObject('select count(*) from entry_log', Integer) == 0
@@ -130,9 +133,11 @@ class SpringTransactionsSpec extends Specification {
       Exception caught
       boolean checked
       boolean rollbackOnly
+      boolean notified
       boolean reachedEnd
 
       protected String execute(AutonomousCommandContext context) {
+         context.afterCommit { notified = true }
          insert(10)
          try {
             context.execute(new StoreCommand(jdbc: jdbc, fail: true, checked: checked))
@@ -192,5 +197,133 @@ class SpringTransactionsSpec extends Specification {
             return 'ignored'
          }
       }
+   }
+
+   static class WorkCommand extends AutonomousCommand<Void> {
+      Closure work
+
+      protected Void execute(AutonomousCommandContext context) {
+         work(context)
+         return null
+      }
+   }
+
+   private int committedRows() {
+      new JdbcTemplate(new DriverManagerDataSource(source.url)).queryForObject('select count(*) from entry_log', Integer)
+   }
+
+   def 'nested registrations wait for the physical commit and can observe the row from a new connection'() {
+      given:
+      def events = []
+      def afterCommit = ctx.getBean(AfterCommit)
+      def inner = new WorkCommand(work: { nested ->
+         nested.execute(new StoreCommand(jdbc: jdbc))
+         afterCommit.register { events << committedRows() }
+      })
+      def outer = new WorkCommand(work: { command ->
+         command.afterCommit { events << 'first' }
+         command.execute(inner)
+         dispatcher.afterCommit { events << 'last' }
+         assert events.empty
+         assert committedRows() == 0
+      })
+
+      when:
+      dispatcher.execute(outer)
+
+      then:
+      events == ['first', 1, 'last']
+
+      when:
+      dispatcher.afterCommit { events << 'outside' }
+
+      then:
+      thrown(IllegalStateException)
+      events == ['first', 1, 'last']
+   }
+
+   def 'the application transaction owns the callback when rollback is #rollback'() {
+      given:
+      def events = []
+
+      when:
+      new TransactionTemplate(ctx.getBean(PlatformTransactionManager)).execute { status ->
+         dispatcher.execute(new WorkCommand(work: { command ->
+            command.execute(new StoreCommand(jdbc: jdbc))
+            command.afterCommit { events << committedRows() }
+         }))
+         assert events.empty
+         if (rollback) status.setRollbackOnly()
+         return null
+      }
+
+      then:
+      events == (rollback ? [] : [1])
+      committedRows() == (rollback ? 0 : 1)
+
+      where:
+      rollback << [true, false]
+   }
+
+   def 'outer failure discards nested registrations and the next command runs only its own action'() {
+      given:
+      def events = []
+      def inner = new WorkCommand(work: { command -> command.afterCommit { events << 'aborted' } })
+
+      when:
+      dispatcher.execute(new WorkCommand(work: { command ->
+         command.execute(inner)
+         throw new IllegalStateException('outer failure')
+      }))
+
+      then:
+      thrown(IllegalStateException)
+      events.empty
+
+      when:
+      dispatcher.execute(new WorkCommand(work: { command -> command.afterCommit { events << 'committed' } }))
+
+      then:
+      events == ['committed']
+   }
+
+   def 'a failed notification reports that the write already committed'() {
+      given:
+      def cause = new IllegalArgumentException('notification failed')
+      def events = []
+
+      when:
+      dispatcher.execute(new WorkCommand(work: { command ->
+         command.execute(new StoreCommand(jdbc: jdbc))
+         command.afterCommit {
+            events << 'first'
+            throw cause
+         }
+         command.afterCommit { events << 'second' }
+      }))
+
+      then:
+      def error = thrown(AfterCommitException)
+      error.cause.is(cause)
+      events == ['first']
+      committedRows() == 1
+   }
+
+   def 'registration in a command that joins a read-only transaction is rejected'() {
+      given:
+      def events = []
+
+      when:
+      def template = new TransactionTemplate(ctx.getBean(PlatformTransactionManager))
+      template.readOnly = true
+      template.execute { status ->
+         dispatcher.execute(new WorkCommand(work: { command -> command.afterCommit { events << 'unexpected' } }))
+         return null
+      }
+
+      then:
+      def error = thrown(IllegalStateException)
+      error.message.contains('write transaction')
+      events.empty
    }
 }

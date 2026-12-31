@@ -5,6 +5,8 @@ import com.filipmikolajzeglen.cqrs.core.CommandInvocation;
 import com.filipmikolajzeglen.cqrs.core.TransactionalCommandInterceptor;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.interceptor.TransactionAspectSupport;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * Transactional command interceptor for Spring.
@@ -17,6 +19,25 @@ public class SpringTransactionalCommandInterceptor extends TransactionalCommandI
    public <TYPE> TYPE intercept(Command<TYPE> command, CommandInvocation<TYPE> next)
    {
       return super.intercept(command, next);
+   }
+
+   @Override
+   protected void registerAfterCommit(Runnable action)
+   {
+      if (!TransactionSynchronizationManager.isActualTransactionActive()
+            || !TransactionSynchronizationManager.isSynchronizationActive()
+            || TransactionSynchronizationManager.isCurrentTransactionReadOnly())
+      {
+         throw new IllegalStateException("afterCommit requires an active Spring write transaction");
+      }
+      TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization()
+      {
+         @Override
+         public void afterCommit()
+         {
+            action.run();
+         }
+      });
    }
 
    @Override
