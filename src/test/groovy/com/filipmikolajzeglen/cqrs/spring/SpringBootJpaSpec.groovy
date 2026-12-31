@@ -32,7 +32,9 @@ class SpringBootJpaSpec extends Specification {
 
    def "enable CQRS in Boot with auto-configured JPA and roll back a nested bulk update"() {
       expect:
-      new ApplicationContextRunner().withUserConfiguration(Application).run { ctx ->
+      new ApplicationContextRunner().withUserConfiguration(Application)
+            .withPropertyValues('fmz.cqrs.jpa.require-transactions=true').run { ctx ->
+         assert ctx.containsBean('fmzJpaTransactionCheck')
          def dispatcher = ctx.getBean(Dispatcher)
          dispatcher.execute(DatabaseCommand.create(new ServiceRow(serviceId: 1L, label: 'Before')))
          def query = DatabaseQuery.builder(ServiceRow).property('serviceId').equalTo(1L).build()

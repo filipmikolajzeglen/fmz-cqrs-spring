@@ -73,6 +73,18 @@ Add `fmz-cqrs-persistence:2.0.5-SNAPSHOT` and the JPA starter. `@EnableCqrs` use
 
 The adapter registers executors for `DatabaseCommand` and `DatabaseSuperCommand`. `DatabaseQueryPerformer` reads full entities or selected columns via `select(...).build()`. `DatabaseProjectionQueryPerformer` handles `into(...)` and `asTuple()`. Both support previous and next cursor pages.
 
+### Require transactions for JPA commands
+
+For applications writing through JPA, set this property in `application.properties`.
+
+```properties
+fmz.cqrs.jpa.require-transactions=true
+```
+
+On startup, FMZ calls the managed command transaction interceptor and checks `EntityManager.isJoinedToTransaction()` without writing data. If the interceptor is missing, the framework cannot choose a `PlatformTransactionManager` bean or the entity manager does not join that transaction, startup fails. When using multiple managers, configure the default for the persistence unit used by FMZ. The check is off by default and only runs when the FMZ JPA module is active. See [SpringJpaTransactionCheckSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringJpaTransactionCheckSpec.groovy).
+
+A query cannot dispatch commands, even through an injected `Dispatcher` or inside a write transaction. FMZ raises `CommandInQueryException` before any command interceptor runs. This rule always applies to synchronous FMZ calls on the same thread, regardless of the JPA setting.
+
 ## Validation and JSON
 
 A `jakarta.validation.Validator` bean enables a single `ValidationInterceptor` before the FMZ transaction interceptors. A violation raises `ConstraintViolationException`. Supplying your own interceptor of that type replaces the default. Without a validator the dispatcher skips this check. The tests use Hibernate Validator with the FMZ value extractors.

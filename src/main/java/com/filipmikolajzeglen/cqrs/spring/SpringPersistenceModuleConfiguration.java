@@ -1,19 +1,25 @@
 package com.filipmikolajzeglen.cqrs.spring;
 
+import com.filipmikolajzeglen.cqrs.core.CommandInterceptor;
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseCommandExecutor;
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseProjectionQueryPerformer;
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseQueryPerformer;
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseSuperCommandExecutor;
+import com.filipmikolajzeglen.cqrs.persistence.database.JpaTransactionCheck;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
+import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.autoconfigure.AutoConfigureAfter;
 import org.springframework.boot.autoconfigure.condition.AnyNestedCondition;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.orm.jpa.SharedEntityManagerCreator;
 
 /** Use a supplied EntityManager or a transaction-bound proxy for the application's persistence unit. */
@@ -30,6 +36,17 @@ public class SpringPersistenceModuleConfiguration
    {
       entityManager = managers.getIfAvailable(() ->
             SharedEntityManagerCreator.createSharedEntityManager(factories.getObject()));
+   }
+
+   @Bean
+   @Lazy(false)
+   @ConditionalOnProperty(name = JpaTransactionCheck.PROPERTY, havingValue = "true")
+   SmartInitializingSingleton fmzJpaTransactionCheck(ObjectProvider<CommandInterceptor> interceptors)
+   {
+      // Spring may expose the managed interceptor through a JDK interface proxy.
+      return () -> JpaTransactionCheck.verify(entityManager, interceptors.stream()
+            .filter(bean -> SpringTransactionalCommandInterceptor.class.isAssignableFrom(AopUtils.getTargetClass(bean)))
+            .findFirst().orElse(null));
    }
 
    @Bean

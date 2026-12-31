@@ -17,7 +17,7 @@ class SpringTransactionsSpec extends Specification {
    def setup() {
       jdbc.execute('create table entry_log (id int)')
       ctx.beanFactory.registerSingleton('transactionManager', new DataSourceTransactionManager(source))
-      ctx.register(SpringDispatcherConfiguration)
+      ctx.register(SpringDispatcherConfiguration, AttemptWriteQuery, SampleCommandExecutor)
       ctx.refresh()
       dispatcher = ctx.getBean(Dispatcher)
    }
@@ -64,6 +64,37 @@ class SpringTransactionsSpec extends Specification {
       protected <R> R perform(AutonomousQueryContext context, ResultStrategy<Boolean, R> strategy) {
          assert TransactionSynchronizationManager.isActualTransactionActive()
          return strategy.expandSingle(TransactionSynchronizationManager.isCurrentTransactionReadOnly())
+      }
+   }
+
+   def "a query cannot borrow the write transaction through its injected dispatcher"() {
+      given:
+      def query = ctx.getBean(AttemptWriteQuery)
+
+      when:
+      dispatcher.perform(query, ResultStrategy.single())
+
+      then:
+      thrown(CommandInQueryException)
+      !TransactionSynchronizationManager.isActualTransactionActive()
+
+      when:
+      dispatcher.execute(new InsertThenQueryCommand(jdbc: jdbc, query: query))
+
+      then:
+      thrown(CommandInQueryException)
+      jdbc.queryForObject('select count(*) from entry_log', Integer) == 0
+      !TransactionSynchronizationManager.isActualTransactionActive()
+      dispatcher.execute(new SampleCommand('allowed')) == 'Handled command: allowed'
+   }
+
+   static class InsertThenQueryCommand extends AutonomousCommand<String> {
+      JdbcTemplate jdbc
+      AttemptWriteQuery query
+
+      protected String execute(AutonomousCommandContext context) {
+         jdbc.update('insert into entry_log values (1)')
+         return context.perform(query, ResultStrategy.single())
       }
    }
 }

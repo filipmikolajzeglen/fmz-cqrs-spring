@@ -72,6 +72,18 @@ Dodaj `fmz-cqrs-persistence:2.0.5-SNAPSHOT` i starter JPA. `@EnableCqrs` korzyst
 
 Adapter rejestruje executory dla `DatabaseCommand` i `DatabaseSuperCommand`. `DatabaseQueryPerformer` pobiera pełne encje lub kolumny wybrane przez `select(...).build()`. `DatabaseProjectionQueryPerformer` obsługuje `into(...)` i `asTuple()`. Oba performery obsługują poprzednią i następną stronę kursorową.
 
+### Wymaganie transakcji dla komend JPA
+
+Jeśli aplikacja zapisuje dane przez JPA, dodaj tę właściwość do `application.properties`.
+
+```properties
+fmz.cqrs.jpa.require-transactions=true
+```
+
+Przy starcie FMZ wywołuje zarządzany przez kontener interceptor transakcyjny komend i sprawdza `EntityManager.isJoinedToTransaction()` bez zapisu danych. Start kończy się błędem, jeśli brakuje interceptora, framework nie może wybrać beana `PlatformTransactionManager` lub `EntityManager` nie dołącza do transakcji. Przy wielu menedżerach wybierz jako domyślny ten, który obsługuje jednostkę trwałości używaną przez FMZ. Kontrola jest domyślnie wyłączona i działa tylko przy aktywnym module JPA w FMZ. Zobacz [SpringJpaTransactionCheckSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringJpaTransactionCheckSpec.groovy).
+
+Zapytanie nie może uruchomić komendy nawet przez wstrzyknięty `Dispatcher` ani wewnątrz transakcji zapisu. FMZ zgłasza `CommandInQueryException` przed uruchomieniem interceptorów komendy. Ta zasada zawsze obowiązuje dla synchronicznych wywołań FMZ na tym samym wątku, niezależnie od ustawienia JPA.
+
 ## Walidacja i JSON
 
 Bean `jakarta.validation.Validator` włącza jeden `ValidationInterceptor` przed interceptorami transakcyjnymi FMZ. Naruszenie reguły powoduje `ConstraintViolationException`. Własny interceptor tego typu zastępuje domyślny. Bez walidatora dispatcher pomija ten krok. Testy wykorzystują Hibernate Validator i ekstraktory wartości FMZ.
