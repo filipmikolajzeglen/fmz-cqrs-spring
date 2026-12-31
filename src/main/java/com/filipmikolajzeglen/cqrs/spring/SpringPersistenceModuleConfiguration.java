@@ -1,6 +1,7 @@
 package com.filipmikolajzeglen.cqrs.spring;
 
 import java.util.List;
+import java.util.Optional;
 
 import com.fasterxml.jackson.databind.Module;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -16,6 +17,7 @@ import com.filipmikolajzeglen.cqrs.persistence.event.EventPublishCommandExecutor
 import com.filipmikolajzeglen.cqrs.persistence.event.EventReceiveCommandExecutor;
 import com.filipmikolajzeglen.cqrs.persistence.inbox.ProcessInboxMessageCommandExecutor;
 import com.filipmikolajzeglen.cqrs.persistence.outbox.EnqueueMessageCommandExecutor;
+import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxContext;
 import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxSender;
 import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxSettings;
 import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxWorker;
@@ -94,9 +96,9 @@ public class SpringPersistenceModuleConfiguration
    }
 
    @Bean
-   public EnqueueMessageCommandExecutor enqueueMessageCommandExecutor()
+   public EnqueueMessageCommandExecutor enqueueMessageCommandExecutor(Optional<OutboxContext> outboxContext)
    {
-      return new EnqueueMessageCommandExecutor(entityManager);
+      return new EnqueueMessageCommandExecutor(entityManager, outboxContext.orElseGet(OutboxContext::of));
    }
 
    @Bean(destroyMethod = "close")

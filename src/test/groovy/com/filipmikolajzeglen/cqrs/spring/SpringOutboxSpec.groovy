@@ -83,4 +83,32 @@ class SpringOutboxSpec extends Specification {
          assert ctx.startupFailure.message.contains('OutboxWorker')
       }
    }
+
+   def 'the producer exports only configured context keys into the transaction on H2'() {
+      given:
+      def key = ContextKey.of('requestId', UUID)
+      def requestId = UUID.randomUUID()
+      def scope = ExecutionContext.empty().with(key, requestId).with(ContextKey.forAfterCommit('local', String), 'private')
+
+      expect:
+      runner.withBean(OutboxContext, { OutboxContext.of(key) }).run { ctx ->
+         def dispatcher = ctx.getBean(Dispatcher)
+         def id = dispatcher.withContext(scope).execute(EnqueueMessageCommand.of('topic.v1', 'raw'))
+         def jdbc = ctx.getBean(JdbcTemplate)
+         assert jdbc.queryForObject('select metadata_json from fmz_outbox where id = ?', String, id.toString()) ==
+               '{"requestId":"' + requestId + '"}'
+      }
+   }
+
+   def 'afterCommit keys are not persisted by default'() {
+      given:
+      def scope = ExecutionContext.empty().with(ContextKey.forAfterCommit('local', String), 'private')
+
+      expect:
+      runner.run { ctx ->
+         def id = ctx.getBean(Dispatcher).withContext(scope).execute(EnqueueMessageCommand.of('topic.v1', 'raw'))
+         assert ctx.getBean(JdbcTemplate).queryForObject('select metadata_json from fmz_outbox where id = ?',
+               String, id.toString()) == null
+      }
+   }
 }
