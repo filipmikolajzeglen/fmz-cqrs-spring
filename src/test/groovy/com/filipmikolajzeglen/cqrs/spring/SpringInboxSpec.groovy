@@ -105,4 +105,83 @@ class SpringInboxSpec extends Specification {
                assert ctx.getBean(Dispatcher).execute(receive) == InboxResult.PROCESSED
             }
    }
+
+   static class InspectCommand extends AutonomousCommand<Void> {
+      Closure action
+      protected Void execute(AutonomousCommandContext context) {
+         action(context)
+         null
+      }
+   }
+
+   def 'Spring scopes receipt, lazy factory, command and afterCommit without leaking into the next delivery'() {
+      given:
+      def key = ContextKey.forAfterCommit('request', UUID)
+      def denied = ContextKey.of('private', String)
+      def id = UUID.randomUUID()
+      def request = UUID.randomUUID()
+      def parent = ExecutionContext.empty().with(denied, 'outer').with(key, UUID.randomUUID())
+      def message = new OutboxMessage(id, 'test', 'body', [request: request.toString(), private: 'unknown'])
+      def calls = []
+
+      expect:
+      runner.withBean(InboxContext, { InboxContext.of(key) }).run { ctx ->
+         def dispatcher = ctx.getBean(Dispatcher)
+         def provider = ctx.getBean(ExecutionContextProvider)
+         def receive = ProcessInboxMessageCommand.of('audit', message, {
+            calls << provider.current().require(key)
+            assert provider.current().find(denied).empty
+            new InspectCommand(action: { command ->
+               assert command.require(InboxContext.MESSAGE_ID) == id
+               assert command.require(InboxContext.SUBSCRIBER_ID) == 'audit'
+               command.afterCommit {
+                  assert provider.current().find(InboxContext.MESSAGE_ID).empty
+                  calls << provider.current().require(key)
+               }
+            })
+         })
+         provider.runWith(parent) {
+            assert dispatcher.execute(receive) == InboxResult.PROCESSED
+            assert dispatcher.execute(receive) == InboxResult.DUPLICATE
+            assert provider.current().is(parent)
+            def legacy = ProcessInboxMessageCommand.of('audit', UUID.randomUUID(), new InspectCommand(action: { command ->
+               assert command.find(key).empty
+               assert command.find(denied).empty
+            }))
+            assert dispatcher.execute(legacy) == InboxResult.PROCESSED
+            assert provider.current().is(parent)
+         }
+         assert calls == [request, request]
+         assert provider.current().find(key).empty
+      }
+   }
+
+   def 'a failing lazy factory restores the parent and leaves the message available for retry'() {
+      given:
+      def key = ContextKey.of('source', String)
+      def message = new OutboxMessage(UUID.randomUUID(), 'topic', 'body', [source: 'message'])
+
+      expect:
+      runner.withBean(InboxContext, { InboxContext.of(key) }).run { ctx ->
+         def dispatcher = ctx.getBean(Dispatcher)
+         def provider = ctx.getBean(ExecutionContextProvider)
+         def db = ctx.getBean(JdbcTemplate)
+         provider.runWith(ExecutionContext.empty().with(key, 'caller')) {
+            try {
+               dispatcher.execute(ProcessInboxMessageCommand.of('audit', message, {
+                  assert provider.current().require(key) == 'message'
+                  throw new IllegalStateException('failure')
+               }))
+               throw new AssertionError('Expected failure')
+            } catch (IllegalStateException failure) {
+               assert failure.message == 'failure'
+            }
+            assert db.queryForObject('select count(*) from fmz_inbox', Long) == 0
+            assert provider.current().require(key) == 'caller'
+            assert dispatcher.execute(ProcessInboxMessageCommand.of('audit', message,
+                  EnqueueMessageCommand.of('retry', 'ok'))) == InboxResult.PROCESSED
+            assert provider.current().require(key) == 'caller'
+         }
+      }
+   }
 }

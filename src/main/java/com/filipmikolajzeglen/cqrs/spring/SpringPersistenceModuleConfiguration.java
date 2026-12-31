@@ -15,6 +15,7 @@ import com.filipmikolajzeglen.cqrs.persistence.database.JpaTransactionCheck;
 import com.filipmikolajzeglen.cqrs.persistence.event.EventCodec;
 import com.filipmikolajzeglen.cqrs.persistence.event.EventPublishCommandExecutor;
 import com.filipmikolajzeglen.cqrs.persistence.event.EventReceiveCommandExecutor;
+import com.filipmikolajzeglen.cqrs.persistence.inbox.InboxContext;
 import com.filipmikolajzeglen.cqrs.persistence.inbox.ProcessInboxMessageCommandExecutor;
 import com.filipmikolajzeglen.cqrs.persistence.outbox.EnqueueMessageCommandExecutor;
 import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxContext;
@@ -67,9 +68,9 @@ public class SpringPersistenceModuleConfiguration
    }
 
    @Bean
-   public ProcessInboxMessageCommandExecutor processInboxMessageCommandExecutor()
+   public ProcessInboxMessageCommandExecutor processInboxMessageCommandExecutor(Optional<InboxContext> inbox)
    {
-      return new ProcessInboxMessageCommandExecutor(entityManager);
+      return new ProcessInboxMessageCommandExecutor(entityManager, inbox.orElseGet(InboxContext::of));
    }
 
    @Bean
@@ -90,9 +91,10 @@ public class SpringPersistenceModuleConfiguration
 
    @Bean
    @ConditionalOnBean(EventCodec.class)
-   EventReceiveCommandExecutor eventReceiveCommandExecutor(EventCodec codec, List<EventSubscription<?>> subscriptions)
+   EventReceiveCommandExecutor eventReceiveCommandExecutor(EventCodec codec, List<EventSubscription<?>> subscriptions,
+         Optional<InboxContext> inbox)
    {
-      return new EventReceiveCommandExecutor(codec, subscriptions);
+      return new EventReceiveCommandExecutor(codec, subscriptions, inbox.orElseGet(InboxContext::of));
    }
 
    @Bean
