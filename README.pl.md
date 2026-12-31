@@ -1,0 +1,93 @@
+# FMZ CQRS Spring
+
+[English](README.md) · **Polski**
+
+Wstrzyknij `Dispatcher`, aby wykonywać komendy i zapytania. Adapter odnajduje beany `CommandExecutor` i `QueryPerformer` oraz dodaje logowanie. Walidacja, transakcje i dostęp do bazy zależą od beanów dostępnych w aplikacji.
+
+## Instalacja
+
+```xml
+<dependency>
+  <groupId>com.filipmikolajzeglen.cqrs</groupId>
+  <artifactId>fmz-cqrs-spring</artifactId>
+  <version>1.0.10-SNAPSHOT</version>
+</dependency>
+```
+
+Użyj Javy 21 i `com.filipmikolajzeglen:fmz-parent:2.0.4`. Przy lokalnych wersjach SNAPSHOT zainstaluj najpierw zależności przez `mvn clean install`. Jeśli korzystasz z GitHub Packages, skonfiguruj dane dostępowe poza projektem. W adresie wskaż właściciela i repozytorium publikujące pakiet. Poniższe przykłady pokazują konfigurację Mavena i Gradle.
+
+```xml
+<repositories>
+  <repository>
+    <id>github</id>
+    <url>https://maven.pkg.github.com/filipmikolajzeglen/fmz-cqrs-spring</url>
+  </repository>
+</repositories>
+```
+
+```groovy
+repositories {
+    maven {
+        url = uri("https://maven.pkg.github.com/filipmikolajzeglen/fmz-cqrs-spring")
+        credentials {
+            username = project.findProperty("gpr.user") ?: System.getenv("USERNAME_GITHUB")
+            password = project.findProperty("gpr.key") ?: System.getenv("TOKEN_GITHUB")
+        }
+    }
+}
+```
+
+Przed zbudowaniem adaptera zainstaluj `com.filipmikolajzeglen:fmz-values:1.0.0-SNAPSHOT` oraz core i persistence (`2.0.5-SNAPSHOT`). Dispatcher działa również bez bazy.
+
+## Rejestracja operacji
+
+```java
+@SpringBootApplication
+@EnableCqrs
+public class MyApplication {
+    public static void main(String[] args) {
+        SpringApplication.run(MyApplication.class, args);
+    }
+}
+```
+
+Oznacz executor lub performer przez `@Component`. Dla komend zaimplementuj `execute`, a dla zapytań `perform`. Operacja autonomiczna zawiera własną metodę. Przy korzystaniu z [fmz-assemblers](https://github.com/filipmikolajzeglen/fmz-assemblers) zarejestruj `QueryAssembler` lub `CommandAssembler` i wstrzyknij assembler wyniku. Assembler wejścia jest publicznym performerem lub executorem. Wystarczy jedno powiązanie na DTO.
+
+```java
+var first = dispatcher.perform(query, ResultStrategy.cursor(20));
+if (first.hasNext()) {
+    var next = dispatcher.perform(query, ResultStrategy.cursor(20, first.getNextCursor()));
+    if (next.hasPrevious()) {
+        var back = dispatcher.perform(query, ResultStrategy.cursor(20, next.getPreviousCursor()));
+    }
+}
+```
+
+## Transakcje i JPA
+
+Bean `PlatformTransactionManager` włącza oba interceptory transakcyjne. Komenda rozpoczyna transakcję zapisu lub dołącza do trwającej. Samodzielne zapytanie żąda trybu tylko do odczytu. Zapytanie zagnieżdżone korzysta z transakcji wywołującej komendy. Każde wywołanie przechodzi przez interceptory. Awaria zewnętrznej komendy może więc wycofać zmiany operacji wewnętrznych. Bez menedżera FMZ nie otwiera transakcji. Rejestruj własne beany `CommandInterceptor` lub `QueryInterceptor` z określoną kolejnością.
+
+Dodaj `fmz-cqrs-persistence:2.0.5-SNAPSHOT` i starter JPA. `@EnableCqrs` korzysta z `EntityManager` lub zarządzanej przez Spring fabryki `EntityManagerFactory`. W drugim przypadku współdzielone proxy odnajduje menedżera powiązanego z transakcją. Wywołania przechodzą przez zarządzane proxy Spring AOP.
+
+
+Adapter rejestruje executory dla `DatabaseCommand` i `DatabaseSuperCommand`. `DatabaseQueryPerformer` pobiera pełne encje lub kolumny wybrane przez `select(...).build()`. `DatabaseProjectionQueryPerformer` obsługuje `into(...)` i `asTuple()`. Oba performery obsługują poprzednią i następną stronę kursorową.
+
+## Walidacja i JSON
+
+Bean `jakarta.validation.Validator` włącza jeden `ValidationInterceptor` przed interceptorami transakcyjnymi FMZ. Naruszenie reguły powoduje `ConstraintViolationException`. Własny interceptor tego typu zastępuje domyślny. Bez walidatora dispatcher pomija ten krok. Testy wykorzystują Hibernate Validator i ekstraktory wartości FMZ.
+
+Gdy dostępny jest Jackson 2, `@EnableCqrs` tworzy jeden `FmzValuesModule`, o ile aplikacja nie dostarczy własnego. Spring Boot rejestruje go w automatycznie skonfigurowanym `ObjectMapper`. Dla własnego mappera wywołaj `mapper.registerModule(module)`. Dispatcher działa również bez Jacksona. Zdefiniuj bean `com.filipmikolajzeglen.values.ScalarCodec` dla każdego publicznego VO. Domyślny moduł zbiera te beany. Jeśli dostarczasz własny moduł, wywołaj `addValue` przed jego rejestracją.
+
+
+```java
+@Bean
+ScalarCodec<Minutes, Integer> minutesCodec() {
+    return ScalarCodec.of(Minutes.class, Integer.class, Minutes::value, Minutes::new);
+}
+```
+
+Brakujące właściwości inicjalizuj przez `Input.omitted()` lub `Choice.useDefault()`. JSON `{}` oznacza pominięcie lub delegację, `{"value":null}` przekazuje null, a `{"value":false}` przekazuje false. Sam null oznacza brak kontenera. `Minutes` ma postać `15`, a `Input<Minutes>` postać `{"value":15}`. Liczby w cudzysłowie oraz ułamki są odrzucane.
+
+## Testy
+
+[SpringTransactionsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringTransactionsSpec.groovy) · [SpringValidationSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringValidationSpec.groovy) · [SpringValuesSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringValuesSpec.groovy)

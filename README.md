@@ -1,16 +1,11 @@
 # FMZ CQRS Spring
 
-The `fmz-cqrs-spring` library provides seamless integration of the CQRS (Command Query Responsibility Segregation) pattern with Spring Framework applications.
+**English** · [Polski](README.pl.md)
 
-## Features
+Inject `Dispatcher` to run commands and queries. The adapter discovers `CommandExecutor` and `QueryPerformer` beans and adds logging. Validation, transactions and database operations depend on the beans available in the application.
 
-- Automatic registration of a Dispatcher supporting CommandExecutor and QueryPerformer
-- Support for logging and transactional interceptors (Spring Transactional)
-- Simple integration with Spring Boot applications
 
 ## Installation
-
-Add the dependency to your `pom.xml`:
 
 ```xml
 <dependency>
@@ -20,40 +15,32 @@ Add the dependency to your `pom.xml`:
 </dependency>
 ```
 
-This development version uses local snapshots. Install the matching FMZ modules locally before building a consumer.
-
-## Important for GitHub Packages
-
-To fetch dependencies from GitHub Packages, you **must** add the following to your `pom.xml`:
+Use Java 21 and `com.filipmikolajzeglen:fmz-parent:2.0.4`. For local snapshots install the matching dependencies with `mvn clean install` first. If you use GitHub Packages, configure credentials outside the repository. Set the repository URL to the owner and repository hosting the package. The following examples configure Maven and Gradle.
 
 ```xml
 <repositories>
   <repository>
     <id>github</id>
-    <url>https://maven.pkg.github.com/filipmikolajzeglen</url>
+    <url>https://maven.pkg.github.com/filipmikolajzeglen/fmz-cqrs-spring</url>
   </repository>
 </repositories>
 ```
 
-And for **Gradle** (in your `build.gradle`):
-
 ```groovy
 repositories {
     maven {
-        url = uri("https://maven.pkg.github.com/filipmikolajzeglen")
+        url = uri("https://maven.pkg.github.com/filipmikolajzeglen/fmz-cqrs-spring")
         credentials {
-            username = project.findProperty("gpr.userA") ?: System.getenv("USERNAME_GITHUB")
+            username = project.findProperty("gpr.user") ?: System.getenv("USERNAME_GITHUB")
             password = project.findProperty("gpr.key") ?: System.getenv("TOKEN_GITHUB")
         }
     }
 }
 ```
 
-Without this, Maven or Gradle will not be able to download dependencies from the GitHub repository.
+Install `com.filipmikolajzeglen:fmz-values:1.0.0-SNAPSHOT` and matching core and persistence artifacts (`2.0.5-SNAPSHOT`) before building the adapter. The dispatcher can run without a database.
 
-## Quick Start
-
-1. Annotate your main application class or configuration class with `@EnableCqrs`:
+## Register operations
 
 ```java
 @SpringBootApplication
@@ -65,40 +52,33 @@ public class MyApplication {
 }
 ```
 
-2. Implement `CommandExecutor.execute` for commands and `QueryPerformer.perform` for queries using the interfaces from `fmz-cqrs-core`.
+Use `@Component` on the executor or performer. Implement `execute` for commands and `perform` for queries. An autonomous operation implements its own method. With [fmz-assemblers](https://github.com/filipmikolajzeglen/fmz-assemblers), register a `QueryAssembler` or `CommandAssembler` and inject the result assembler. The input assembler is the public performer or executor. One binding per DTO is enough.
 
-## Runtime configuration
+```java
+var first = dispatcher.perform(query, ResultStrategy.cursor(20));
+if (first.hasNext()) {
+    var next = dispatcher.perform(query, ResultStrategy.cursor(20, first.getNextCursor()));
+    if (next.hasPrevious()) {
+        var back = dispatcher.perform(query, ResultStrategy.cursor(20, next.getPreviousCursor()));
+    }
+}
+```
 
-Use `fmz-cqrs-core:2.0.5-SNAPSHOT` and matching persistence artifacts. The dispatcher can run without a database.
-When a `PlatformTransactionManager` bean is present the container supplies transactional interceptors.
-Commands open or join a write transaction. Standalone queries request a read-only transaction.
-A nested query joins the calling command. Add application interceptors as `CommandInterceptor` or
-`QueryInterceptor` beans and specify their order in the container.
+## Transactions and JPA
 
-Add `fmz-cqrs-persistence:2.0.5-SNAPSHOT` and the JPA starter for persistence support. With `@EnableCqrs`,
-an `EntityManager` or a Spring-managed `EntityManagerFactory` enables the four database executors and performers,
-including `DatabaseQueryPerformer` for both full entities and `select(...).build()` reads.
-The optional `.into(...)` and `.asTuple()` forms use `DatabaseProjectionQueryPerformer`. The factory supplies a shared
-transaction-bound proxy. Spring AOP proxies are invoked through their managed instances.
+A `PlatformTransactionManager` bean activates both transaction interceptors. A top-level command opens or joins a write transaction. A standalone query requests read-only mode. A nested query uses the transaction of the calling command. Each dispatcher call has its own interceptor chain, so a failed outer command can roll back work done by inner operations. Without a manager FMZ does not start a transaction. Register application interceptors as ordered `CommandInterceptor` or `QueryInterceptor` beans.
 
-## DTO assemblers
 
-With [fmz-assemblers](https://github.com/filipmikolajzeglen/fmz-assemblers) on the application classpath,
-use `@Component` for the input `QueryAssembler` or `CommandAssembler` and its result assembler.
-The dispatcher discovers the input assembler through the executor or performer interface. Register a single
-binding for the public DTO. An internal `AutonomousQuery` or `AutonomousCommand` needs no additional bean.
+Add `fmz-cqrs-persistence:2.0.5-SNAPSHOT` and the JPA starter. `@EnableCqrs` uses an `EntityManager` or a Spring-managed `EntityManagerFactory`. The latter supplies a transaction-bound shared proxy. Spring AOP proxies are invoked through their managed instances.
 
-## Input and Choice in Spring
+The adapter registers executors for `DatabaseCommand` and `DatabaseSuperCommand`. `DatabaseQueryPerformer` reads full entities or selected columns via `select(...).build()`. `DatabaseProjectionQueryPerformer` handles `into(...)` and `asTuple()`. Both support previous and next cursor pages.
 
-Install `com.filipmikolajzeglen:fmz-values:1.0.0-SNAPSHOT` before building locally. With Jackson 2 available, `@EnableCqrs` contributes a single `FmzValuesModule` bean unless the application already supplies one. Spring Boot registers it with its auto-configured `ObjectMapper`. For a manually constructed mapper, call `mapper.registerModule(module)`. The dispatcher also runs without Jackson.
+## Validation and JSON
 
-Initialize omitted DTO properties to `Input.omitted()` or `Choice.useDefault()`. JSON `{}` represents an empty wrapper, `{"value":null}` represents explicit null, and `{"value":false}` represents false. Use a required wrapper to reject a bare null property. See [Spring integration tests](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringValuesSpec.groovy).
+A `jakarta.validation.Validator` bean enables a single `ValidationInterceptor` before the FMZ transaction interceptors. A violation raises `ConstraintViolationException`. Supplying your own interceptor of that type replaces the default. Without a validator the dispatcher skips this check. The tests use Hibernate Validator with the FMZ value extractors.
 
-## Operation validation and domain JSON
 
-With `@EnableCqrs` and a `jakarta.validation.Validator` bean (for example via Spring Boot validation auto-configuration), FMZ adds one `ValidationInterceptor` for commands and queries before the FMZ transaction interceptor. A constraint failure raises `ConstraintViolationException`. Without a validator the dispatcher keeps working without this check. Providing your own `ValidationInterceptor` replaces the default.
-
-Declare a `com.filipmikolajzeglen.values.ScalarCodec` bean per domain type exposed as a single JSON value. The default Jackson module collects all of them. When supplying your own `FmzValuesModule`, call `addValue` on that instance before registering it.
+With Jackson 2 available, `@EnableCqrs` contributes one `FmzValuesModule` unless the application supplies it. Spring Boot registers it with its auto-configured `ObjectMapper`. For a manually created mapper, call `mapper.registerModule(module)`. The dispatcher can work without Jackson. Declare a `com.filipmikolajzeglen.values.ScalarCodec` bean per exposed VO. The default module collects these beans. If supplying your own module, call `addValue` before registering it.
 
 ```java
 @Bean
@@ -107,11 +87,8 @@ ScalarCodec<Minutes, Integer> minutesCodec() {
 }
 ```
 
-The JSON value is `15`, or `{"value":15}` inside `Input<Minutes>`. The reader calls the domain constructor and rejects quoted or fractional numbers. See [validation tests](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringValidationSpec.groovy).
+Initialize missing properties to `Input.omitted()` or `Choice.useDefault()`. JSON `{}` preserves omission or delegation, `{"value":null}` supplies null, and `{"value":false}` supplies false. A bare null is a missing wrapper. A `Minutes` value uses `15`, or `{"value":15}` inside `Input<Minutes>`. Quoted and fractional numbers are invalid.
 
-## Documentation
+## Tests
 
-- **@EnableCqrs** – annotation enabling CQRS integration in a Spring application.
-- **SpringDispatcherConfiguration** – configuration registering the Dispatcher and interceptors.
-- **SpringTransactionalCommandInterceptor** – transactional support for commands.
-- **SpringTransactionalQueryInterceptor** – transactional (read-only) support for queries.
+[SpringTransactionsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringTransactionsSpec.groovy) · [SpringValidationSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringValidationSpec.groovy) · [SpringValuesSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringValuesSpec.groovy)
