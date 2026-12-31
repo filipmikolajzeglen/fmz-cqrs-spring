@@ -1,5 +1,8 @@
 package com.filipmikolajzeglen.cqrs.spring;
 
+import java.util.List;
+
+import com.filipmikolajzeglen.values.ScalarCodec;
 import com.filipmikolajzeglen.values.jackson.FmzValuesModule;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -12,8 +15,10 @@ class SpringValuesConfiguration
 {
    @Bean
    @ConditionalOnMissingBean
-   FmzValuesModule fmzValuesModule()
+   FmzValuesModule fmzValuesModule(List<ScalarCodec<?, ?>> codecs)
    {
-      return new FmzValuesModule();
+      var module = new FmzValuesModule();
+      codecs.forEach(module::addValue);
+      return module;
    }
 }

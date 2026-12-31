@@ -27,7 +27,7 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
 @Slf4j
 @Configuration
 @EnableTransactionManagement
-@ImportAutoConfiguration(SpringTransactionConfiguration.class)
+@ImportAutoConfiguration({SpringTransactionConfiguration.class, SpringValidationConfiguration.class})
 public class SpringDispatcherConfiguration
 {
    @Bean

@@ -94,6 +94,21 @@ Install `com.filipmikolajzeglen:fmz-values:1.0.0-SNAPSHOT` before building local
 
 Initialize omitted DTO properties to `Input.omitted()` or `Choice.useDefault()`. JSON `{}` represents an empty wrapper, `{"value":null}` represents explicit null, and `{"value":false}` represents false. Use a required wrapper to reject a bare null property. See [Spring integration tests](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringValuesSpec.groovy).
 
+## Operation validation and domain JSON
+
+With `@EnableCqrs` and a `jakarta.validation.Validator` bean (for example via Spring Boot validation auto-configuration), FMZ adds one `ValidationInterceptor` for commands and queries before the FMZ transaction interceptor. A constraint failure raises `ConstraintViolationException`. Without a validator the dispatcher keeps working without this check. Providing your own `ValidationInterceptor` replaces the default.
+
+Declare a `com.filipmikolajzeglen.values.ScalarCodec` bean per domain type exposed as a single JSON value. The default Jackson module collects all of them. When supplying your own `FmzValuesModule`, call `addValue` on that instance before registering it.
+
+```java
+@Bean
+ScalarCodec<Minutes, Integer> minutesCodec() {
+    return ScalarCodec.of(Minutes.class, Integer.class, Minutes::value, Minutes::new);
+}
+```
+
+The JSON value is `15`, or `{"value":15}` inside `Input<Minutes>`. The reader calls the domain constructor and rejects quoted or fractional numbers. See [validation tests](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringValidationSpec.groovy).
+
 ## Documentation
 
 - **@EnableCqrs** – annotation enabling CQRS integration in a Spring application.
