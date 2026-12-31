@@ -8,6 +8,7 @@ import com.filipmikolajzeglen.cqrs.core.CommandInterceptor;
 import com.filipmikolajzeglen.cqrs.core.Dispatcher;
 import com.filipmikolajzeglen.cqrs.core.DispatcherDecorator;
 import com.filipmikolajzeglen.cqrs.core.DispatcherRegistry;
+import com.filipmikolajzeglen.cqrs.core.ExecutionContextProvider;
 import com.filipmikolajzeglen.cqrs.core.LoggingCommandInterceptor;
 import com.filipmikolajzeglen.cqrs.core.LoggingQueryInterceptor;
 import com.filipmikolajzeglen.cqrs.core.QueryPerformer;
@@ -31,7 +32,14 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
 public class SpringDispatcherConfiguration
 {
    @Bean
+   public ExecutionContextProvider executionContextProvider()
+   {
+      return new ExecutionContextProvider();
+   }
+
+   @Bean
    public Dispatcher dispatcher(
+         ExecutionContextProvider contexts,
          List<CommandExecutor<?, ?>> commandExecutors,
          List<QueryPerformer<?, ?>> queryPerformers,
          List<CommandInterceptor> commandInterceptors,
@@ -46,7 +54,7 @@ public class SpringDispatcherConfiguration
       List<QueryInterceptor> queries = new ArrayList<>();
       queries.add(new LoggingQueryInterceptor());
       queries.addAll(queryInterceptors);
-      return new DispatcherDecorator(new DispatcherRegistry(commandExecutors, queryPerformers, AopUtils::getTargetClass),
+      return new DispatcherDecorator(new DispatcherRegistry(commandExecutors, queryPerformers, AopUtils::getTargetClass, contexts),
             commands, queries);
    }
 }
