@@ -6,6 +6,10 @@ import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseProjectionQueryP
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseQueryPerformer;
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseSuperCommandExecutor;
 import com.filipmikolajzeglen.cqrs.persistence.database.JpaTransactionCheck;
+import com.filipmikolajzeglen.cqrs.persistence.outbox.EnqueueMessageCommandExecutor;
+import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxSender;
+import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxSettings;
+import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxWorker;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import org.springframework.aop.support.AopUtils;
@@ -20,6 +24,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.core.env.Environment;
 import org.springframework.orm.jpa.SharedEntityManagerCreator;
 
 /** Use a supplied EntityManager or a transaction-bound proxy for the application's persistence unit. */
@@ -47,6 +52,20 @@ public class SpringPersistenceModuleConfiguration
       return () -> JpaTransactionCheck.verify(entityManager, interceptors.stream()
             .filter(bean -> SpringTransactionalCommandInterceptor.class.isAssignableFrom(AopUtils.getTargetClass(bean)))
             .findFirst().orElse(null));
+   }
+
+   @Bean
+   public EnqueueMessageCommandExecutor enqueueMessageCommandExecutor()
+   {
+      return new EnqueueMessageCommandExecutor(entityManager);
+   }
+
+   @Bean(destroyMethod = "close")
+   @ConditionalOnProperty(name = OutboxSettings.ENABLED, havingValue = "true")
+   OutboxWorker outboxWorker(OutboxSender sender, Environment environment)
+   {
+      return new OutboxWorker(entityManager.getEntityManagerFactory(), sender,
+            OutboxSettings.from(environment::getProperty));
    }
 
    @Bean

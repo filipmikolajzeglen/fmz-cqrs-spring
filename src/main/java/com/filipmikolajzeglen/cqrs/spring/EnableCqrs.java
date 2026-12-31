@@ -24,7 +24,8 @@ import org.springframework.context.annotation.Import;
 @Retention(RetentionPolicy.RUNTIME)
 @Documented
 @Import(SpringDispatcherConfiguration.class)
-@ImportAutoConfiguration({SpringPersistenceModuleConfiguration.class, SpringValuesConfiguration.class})
+@ImportAutoConfiguration({SpringPersistenceModuleConfiguration.class, SpringOutboxStartup.class,
+      SpringValuesConfiguration.class})
 public @interface EnableCqrs
 {
 }
