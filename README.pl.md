@@ -127,6 +127,40 @@ record NotificationSender(NotificationClient client) implements OutboxSender {
 
 Spring uruchamia wysyłkę przy starcie aplikacji i zatrzymuje ją przy zamykaniu. Przy wyłączonym odpytywaniu (domyślnie) producent nadal może zapisywać wiadomości. Odstęp między próbami po błędzie rośnie wykładniczo od sekundy do pięciu minut. Domyślnie liczba prób jest nieograniczona. Ustaw limit czasu wysyłki krótszy od okresu rezerwacji. Po awarii wiadomość może trafić do odbiorcy ponownie. Zobacz [ustawienia i wznawianie wysyłki](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/README.pl.md#transactional-outbox) oraz [SpringOutboxSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringOutboxSpec.groovy).
 
+## Transactional Inbox
+
+Wykonaj [fmz/inbox.sql](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/src/main/resources/fmz/inbox.sql) w bazie odbiorcy (PostgreSQL lub H2 z `MODE=PostgreSQL`). Integracja JPA udostępnia `ProcessInboxMessageCommandExecutor` także przy wyłączonej wysyłce z Outboxa. Gotową komendę możesz przekazać przez `dispatcher.execute(ProcessInboxMessageCommand.of("creation-log", message.id(), command))`.
+
+### Typowane zdarzenia
+
+Przy obecności Jackson Databind FMZ korzysta z `ObjectMapper` aplikacji. Jeśli go brakuje, tworzy mapper z zarejestrowanych modułów Jacksona. Własny bean `EventCodec` ma pierwszeństwo. Subskrypcję zdefiniuj w klasie `@Configuration`. Kolejne fragmenty pokazują kontrakt, subskrypcję mapującą zdarzenie na Twoją komendę `LogCreationCommand`, publikację w komendzie nadawcy i osobne wywołanie u odbiorcy.
+
+```java
+import com.filipmikolajzeglen.cqrs.core.event.*;
+import com.filipmikolajzeglen.cqrs.persistence.event.EventReceiveCommand;
+
+@EventTopic("example.created.v1")
+public record ExampleEntityCreatedEvent(long id) implements Event {}
+```
+
+```java
+@Bean
+EventSubscription<ExampleEntityCreatedEvent> creationLog() {
+    return EventSubscription.of("creation-log", ExampleEntityCreatedEvent.class,
+          event -> new LogCreationCommand(event.id()));
+}
+```
+
+```java
+UUID messageId = context.execute(EventPublishCommand.of(new ExampleEntityCreatedEvent(id)));
+```
+
+```java
+var result = dispatcher.execute(EventReceiveCommand.of("creation-log", message));
+```
+
+Stosuj stały identyfikator odbiorcy we wszystkich replikach. Zapis odbioru i lokalne zmiany zatwierdzają się razem. Wyniki `PROCESSED` i `DUPLICATE` potwierdzaj brokerowi po zatwierdzeniu najbardziej zewnętrznej transakcji. Po błędzie wycofaj transakcję i ponów odbiór. Dla Kafki zarejestruj nadawcę `KafkaOutboxSender` i wywołaj `dispatcher.execute(KafkaInbox.receive("creation-log", record))` w konsumencie. Zobacz [konfigurację Kafki i obsługę offsetów](https://github.com/filipmikolajzeglen/fmz-cqrs-persistence/blob/master/README.pl.md#kafka).
+
 ## Walidacja i JSON
 
 Bean `jakarta.validation.Validator` włącza jeden `ValidationInterceptor` przed interceptorami transakcyjnymi FMZ. Naruszenie reguły powoduje `ConstraintViolationException`. Własny interceptor tego typu zastępuje domyślny. Bez walidatora dispatcher pomija ten krok. Testy wykorzystują Hibernate Validator i ekstraktory wartości FMZ.
@@ -145,4 +179,4 @@ Brakujące właściwości inicjalizuj przez `Input.omitted()` lub `Choice.useDef
 
 ## Testy
 
-[SpringTransactionsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringTransactionsSpec.groovy) · [SpringValidationSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringValidationSpec.groovy) · [SpringValuesSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringValuesSpec.groovy)
+[SpringTransactionsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringTransactionsSpec.groovy) · [SpringValidationSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringValidationSpec.groovy) · [SpringValuesSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringValuesSpec.groovy) · [SpringOutboxSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringOutboxSpec.groovy) · [SpringInboxSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringInboxSpec.groovy)

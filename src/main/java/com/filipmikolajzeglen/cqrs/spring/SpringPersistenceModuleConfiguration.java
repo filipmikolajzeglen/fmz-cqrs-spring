@@ -1,11 +1,20 @@
 package com.filipmikolajzeglen.cqrs.spring;
 
+import java.util.List;
+
+import com.fasterxml.jackson.databind.Module;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.filipmikolajzeglen.cqrs.core.event.EventSubscription;
 import com.filipmikolajzeglen.cqrs.core.CommandInterceptor;
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseCommandExecutor;
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseProjectionQueryPerformer;
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseQueryPerformer;
 import com.filipmikolajzeglen.cqrs.persistence.database.DatabaseSuperCommandExecutor;
 import com.filipmikolajzeglen.cqrs.persistence.database.JpaTransactionCheck;
+import com.filipmikolajzeglen.cqrs.persistence.event.EventCodec;
+import com.filipmikolajzeglen.cqrs.persistence.event.EventPublishCommandExecutor;
+import com.filipmikolajzeglen.cqrs.persistence.event.EventReceiveCommandExecutor;
+import com.filipmikolajzeglen.cqrs.persistence.inbox.ProcessInboxMessageCommandExecutor;
 import com.filipmikolajzeglen.cqrs.persistence.outbox.EnqueueMessageCommandExecutor;
 import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxSender;
 import com.filipmikolajzeglen.cqrs.persistence.outbox.OutboxSettings;
@@ -19,6 +28,7 @@ import org.springframework.boot.autoconfigure.AutoConfigureAfter;
 import org.springframework.boot.autoconfigure.condition.AnyNestedCondition;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
@@ -52,6 +62,35 @@ public class SpringPersistenceModuleConfiguration
       return () -> JpaTransactionCheck.verify(entityManager, interceptors.stream()
             .filter(bean -> SpringTransactionalCommandInterceptor.class.isAssignableFrom(AopUtils.getTargetClass(bean)))
             .findFirst().orElse(null));
+   }
+
+   @Bean
+   public ProcessInboxMessageCommandExecutor processInboxMessageCommandExecutor()
+   {
+      return new ProcessInboxMessageCommandExecutor(entityManager);
+   }
+
+   @Bean
+   @ConditionalOnClass(name = "com.fasterxml.jackson.databind.ObjectMapper")
+   @ConditionalOnMissingBean(EventCodec.class)
+   EventCodec eventCodec(ObjectProvider<ObjectMapper> mapper, ObjectProvider<Module> modules)
+   {
+      return new SpringEventCodec(mapper.getIfAvailable(() ->
+            new ObjectMapper().registerModules(modules.orderedStream().toList())));
+   }
+
+   @Bean
+   @ConditionalOnBean(EventCodec.class)
+   EventPublishCommandExecutor eventPublishCommandExecutor(EventCodec codec)
+   {
+      return new EventPublishCommandExecutor(codec);
+   }
+
+   @Bean
+   @ConditionalOnBean(EventCodec.class)
+   EventReceiveCommandExecutor eventReceiveCommandExecutor(EventCodec codec, List<EventSubscription<?>> subscriptions)
+   {
+      return new EventReceiveCommandExecutor(codec, subscriptions);
    }
 
    @Bean
