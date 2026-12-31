@@ -5,6 +5,7 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.datasource.DataSourceTransactionManager
 import org.springframework.jdbc.datasource.DriverManagerDataSource
+import org.springframework.transaction.interceptor.TransactionAspectSupport
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import spock.lang.Specification
 
@@ -50,11 +51,13 @@ class SpringTransactionsSpec extends Specification {
    static class StoreCommand extends AutonomousCommand<Boolean> {
       JdbcTemplate jdbc
       boolean fail
+      boolean checked
 
       protected Boolean execute(AutonomousCommandContext context) {
          assert TransactionSynchronizationManager.isActualTransactionActive()
          jdbc.update('insert into entry_log values (1)')
          def readOnly = context.perform(new ReadModeQuery(), ResultStrategy.single())
+         if (checked) throw new IOException('checked failure')
          if (fail) throw new IllegalStateException('abort')
          return readOnly
       }
@@ -95,6 +98,99 @@ class SpringTransactionsSpec extends Specification {
       protected String execute(AutonomousCommandContext context) {
          jdbc.update('insert into entry_log values (1)')
          return context.perform(query, ResultStrategy.single())
+      }
+   }
+
+   def 'catching the failure of a nested command cannot commit any of the writes'() {
+      given:
+      def outer = new CatchFailureCommand(jdbc: jdbc)
+
+      when:
+      dispatcher.execute(outer)
+
+      then:
+      def error = thrown(CommandRollbackException)
+      error.cause.is(outer.caught)
+      error.message.contains('CatchFailureCommand')
+      outer.caught?.message == 'abort'
+      outer.rollbackOnly
+      outer.reachedEnd
+      !TransactionSynchronizationManager.isActualTransactionActive()
+      jdbc.queryForObject('select count(*) from entry_log', Integer) == 0
+
+      when:
+      dispatcher.execute(new StoreCommand(jdbc: jdbc))
+
+      then:
+      jdbc.queryForObject('select count(*) from entry_log', Integer) == 1
+   }
+
+   static class CatchFailureCommand extends AutonomousCommand<String> {
+      JdbcTemplate jdbc
+      Exception caught
+      boolean checked
+      boolean rollbackOnly
+      boolean reachedEnd
+
+      protected String execute(AutonomousCommandContext context) {
+         insert(10)
+         try {
+            context.execute(new StoreCommand(jdbc: jdbc, fail: true, checked: checked))
+         } catch (Exception failure) {
+            caught = failure
+            rollbackOnly = TransactionAspectSupport.currentTransactionStatus().isRollbackOnly()
+         }
+         insert(20)
+         reachedEnd = true
+         return 'ignored'
+      }
+
+      private void insert(int id) {
+         jdbc.update('insert into entry_log values (?)', id)
+      }
+   }
+
+   def 'a checked failure escaping a nested command also marks the shared transaction'() {
+      given:
+      def outer = new CatchFailureCommand(jdbc: jdbc, checked: true)
+
+      when:
+      dispatcher.execute(outer)
+
+      then:
+      def error = thrown(CommandRollbackException)
+      error.cause instanceof IOException
+      error.cause.message == 'checked failure'
+      outer.rollbackOnly && outer.reachedEnd
+      jdbc.queryForObject('select count(*) from entry_log', Integer) == 0
+   }
+
+   def 'catching a nested rollback at a third level preserves the same original failure'() {
+      given:
+      def middle = new CatchFailureCommand(jdbc: jdbc)
+      def outer = new CatchRollbackCommand(inner: middle)
+
+      when:
+      dispatcher.execute(outer)
+
+      then:
+      def error = thrown(CommandRollbackException)
+      error.is(outer.caught)
+      error.cause.is(middle.caught)
+      jdbc.queryForObject('select count(*) from entry_log', Integer) == 0
+   }
+
+   static class CatchRollbackCommand extends AutonomousCommand<String> {
+      CatchFailureCommand inner
+      CommandRollbackException caught
+
+      protected String execute(AutonomousCommandContext context) {
+         try {
+            return context.execute(inner)
+         } catch (CommandRollbackException failure) {
+            caught = failure
+            return 'ignored'
+         }
       }
    }
 }

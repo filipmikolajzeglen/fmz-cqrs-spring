@@ -84,6 +84,17 @@ Przy starcie FMZ wywołuje zarządzany przez kontener interceptor transakcyjny k
 
 Zapytanie nie może uruchomić komendy nawet przez wstrzyknięty `Dispatcher` ani wewnątrz transakcji zapisu. FMZ zgłasza `CommandInQueryException` przed uruchomieniem interceptorów komendy. Ta zasada zawsze obowiązuje dla synchronicznych wywołań FMZ na tym samym wątku, niezależnie od ustawienia JPA.
 
+### Co się stanie, gdy zewnętrzna komenda przechwyci wyjątek?
+
+Interceptor komend FMZ używa `@Transactional(rollbackFor = Exception.class)`. W Springu także wyjątki kontrolowane (`checked`) wychodzące z komendy powodują teraz wycofanie transakcji. Zagnieżdżone komendy współdzielą transakcję zapisu. Gdy komenda wewnętrzna zgłosi wyjątek, a zewnętrzna go przechwyci, o wyniku decyduje zakończenie `dispatcher.execute(outerCommand)`.
+
+- Jeżeli komenda zewnętrzna zwróci wynik, a transakcja ma status `rollback-only`, FMZ przed zatwierdzeniem zgłosi `com.filipmikolajzeglen.cqrs.core.CommandRollbackException`. Metoda `getCause()` zachowuje pierwszy błąd komendy wewnętrznej. Zapisy wykonane przed przechwyceniem wyjątku i po nim zostaną wycofane razem.
+- Jeśli zewnętrzna komenda rzuci wyjątek, trafi on do wywołującego. Sam błąd walidacji przed wejściem do interceptora transakcyjnego komendy wewnętrznej nie oznacza transakcji do wycofania. Błędy wykryte dopiero przy zatwierdzeniu zachowują typ nadany przez framework.
+
+Obsłuż błąd poza transakcją. FMZ nie otwiera osobnej transakcji dla każdej zagnieżdżonej komendy. Reguła działa niezależnie od kontroli JPA przy starcie. Testy [SpringTransactionsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringTransactionsSpec.groovy) na H2 sprawdzają wycofanie zapisów, pierwotną przyczynę, trzy poziomy zagnieżdżenia i kolejny niezależny zapis.
+
+[SpringBootJpaSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringBootJpaSpec.groovy) sprawdza także konkurencyjny zapis na drugim połączeniu. Hibernate wykrywa nieaktualną wartość `@Version` przy zatwierdzeniu, a Spring zgłasza `OptimisticLockingFailureException`.
+
 ## Walidacja i JSON
 
 Bean `jakarta.validation.Validator` włącza jeden `ValidationInterceptor` przed interceptorami transakcyjnymi FMZ. Naruszenie reguły powoduje `ConstraintViolationException`. Własny interceptor tego typu zastępuje domyślny. Bez walidatora dispatcher pomija ten krok. Testy wykorzystują Hibernate Validator i ekstraktory wartości FMZ.

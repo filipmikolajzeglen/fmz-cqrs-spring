@@ -4,12 +4,18 @@ import com.filipmikolajzeglen.cqrs.core.*
 import com.filipmikolajzeglen.cqrs.persistence.database.*
 import jakarta.persistence.Access
 import jakarta.persistence.AccessType
+import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.Id
+import jakarta.persistence.Table
+import jakarta.persistence.Version
+import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
 import org.springframework.boot.test.context.runner.ApplicationContextRunner
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import spock.lang.Specification
+
+import javax.sql.DataSource
 
 class SpringBootJpaSpec extends Specification {
 
@@ -20,8 +26,10 @@ class SpringBootJpaSpec extends Specification {
    static record LabelView(String label) {}
 
    @Entity
+   @Table(name = 'service_row')
    static class ServiceRow {
-      @Id Long serviceId
+      @Id @Column(name = 'service_id') Long serviceId
+      @Version Long version
       @jakarta.persistence.Transient
       private String storedLabel
 
@@ -67,6 +75,41 @@ class SpringBootJpaSpec extends Specification {
       protected Void execute(AutonomousCommandContext context) {
          assert context.execute(update) == 1
          throw new IllegalStateException('abort')
+      }
+   }
+
+   def "a version conflict during commit keeps the Spring optimistic locking exception"() {
+      expect:
+      new ApplicationContextRunner().withUserConfiguration(Application).run { ctx ->
+         def dispatcher = ctx.getBean(Dispatcher)
+         dispatcher.execute(DatabaseCommand.create(new ServiceRow(serviceId: 2L, label: 'Before')))
+         def command = new StaleUpdateCommand(source: ctx.getBean(DataSource))
+         try {
+            dispatcher.execute(command)
+            throw new AssertionError('Expected an optimistic locking failure')
+         } catch (OptimisticLockingFailureException expected) {
+            assert command.reachedEnd
+         }
+         assert dispatcher.perform(command.query, ResultStrategy.single()).label == 'Winner'
+      }
+   }
+
+   static class StaleUpdateCommand extends AutonomousCommand<Void> {
+      DataSource source
+      def query = DatabaseQuery.builder(ServiceRow).property('serviceId').equalTo(2L).build()
+      boolean reachedEnd
+
+      protected Void execute(AutonomousCommandContext context) {
+         def row = context.perform(query, ResultStrategy.single())
+         row.label = 'Stale'
+         // The second connection commits before Hibernate flushes the managed entity.
+         source.connection.withCloseable { connection ->
+            connection.createStatement().withCloseable { statement ->
+               assert statement.executeUpdate("update service_row set label = 'Winner', version = version + 1 where service_id = 2") == 1
+            }
+         }
+         reachedEnd = true
+         return null
       }
    }
 }
