@@ -272,3 +272,18 @@ Initialize missing properties to `Input.omitted()` or `Choice.useDefault()`. JSO
 ## Tests
 
 [SpringTransactionsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringTransactionsSpec.groovy) · [SpringValidationSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringValidationSpec.groovy) · [SpringValuesSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringValuesSpec.groovy) · [SpringOutboxSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringOutboxSpec.groovy) · [SpringInboxSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringInboxSpec.groovy)
+
+## Client API security
+
+To build the adapter locally also install `fmz-assemblers` then `fmz-security`. The dependency on `com.filipmikolajzeglen:fmz-security:1.0.0-SNAPSHOT` is optional for applications. Add it when using client authorization. With `@EnableCqrs`, register a single `ClientSettings` bean with a YAML path, `SecretSource` and internal `ExecutionPolicy`.
+
+```java
+@Bean
+ClientSettings clientSettings() {
+   return new ClientSettings(Path.of("clients.yml"), source, internalPolicy);
+}
+```
+
+The adapter discovers `@ApiOperation` on executors, performers and assemblers, registers `ClientSecurity` as a dispatcher policy and exposes `ClientApi`. Without a settings bean existing dispatch behavior is unchanged. Inject `ClientApi` in the transport adapter, pass the server-matched route and call `execute` or `perform` synchronously. Do not separately register the same internal rule as a global policy rejecting DTOs.
+
+[FMZ Security](https://github.com/filipmikolajzeglen/fmz-security) / [Vault KV v2](https://github.com/filipmikolajzeglen/fmz-security-vault) / [ExampleEntity](https://github.com/filipmikolajzeglen/fmz-cqrs-example)

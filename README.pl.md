@@ -271,3 +271,18 @@ Brakujące właściwości inicjalizuj przez `Input.omitted()` lub `Choice.useDef
 ## Testy
 
 [SpringTransactionsSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringTransactionsSpec.groovy) · [SpringValidationSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringValidationSpec.groovy) · [SpringValuesSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringValuesSpec.groovy) · [SpringOutboxSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringOutboxSpec.groovy) · [SpringInboxSpec](src/test/groovy/com/filipmikolajzeglen/cqrs/spring/SpringInboxSpec.groovy)
+
+## Dostęp klientów do API
+
+Do lokalnej kompilacji adaptera zainstaluj też kolejno `fmz-assemblers` i `fmz-security`. Zależność od `com.filipmikolajzeglen:fmz-security:1.0.0-SNAPSHOT` jest opcjonalna dla aplikacji. Dodaj ją do projektu korzystającego z autoryzacji. Przy `@EnableCqrs` zarejestruj jeden bean `ClientSettings`. Jego argumenty to ścieżka do YAML, `SecretSource` i wewnętrzna `ExecutionPolicy`.
+
+```java
+@Bean
+ClientSettings clientSettings() {
+   return new ClientSettings(Path.of("clients.yml"), source, internalPolicy);
+}
+```
+
+Adapter wykrywa `@ApiOperation` na executorach, performerach i assemblerach, rejestruje `ClientSecurity` jako politykę dispatchera i udostępnia `ClientApi`. Bez beana ustawień pozostaje dotychczasowe działanie. W metodzie transportowej wstrzyknij `ClientApi`, przekazuj trasę rozpoznaną przez serwer i wywołuj synchronicznie `execute` lub `perform`. Nie rejestruj tej samej wewnętrznej reguły jako drugiej globalnej polityki odrzucającej DTO.
+
+[FMZ Security](https://github.com/filipmikolajzeglen/fmz-security) / [Vault KV v2](https://github.com/filipmikolajzeglen/fmz-security-vault) / [ExampleEntity](https://github.com/filipmikolajzeglen/fmz-cqrs-example)

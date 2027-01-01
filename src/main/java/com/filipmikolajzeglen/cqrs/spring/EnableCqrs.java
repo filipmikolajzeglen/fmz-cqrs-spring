@@ -25,7 +25,7 @@ import org.springframework.context.annotation.Import;
 @Documented
 @Import(SpringDispatcherConfiguration.class)
 @ImportAutoConfiguration({SpringPersistenceModuleConfiguration.class, SpringOutboxStartup.class,
-      SpringValuesConfiguration.class})
+      SpringValuesConfiguration.class, SpringClientSecurityConfiguration.class})
 public @interface EnableCqrs
 {
 }
